@@ -174,6 +174,27 @@ function CloseContractDialog({
     Record<number, { status: AccessoryReturnStatus; observacao: string; fotoUrl?: string; uploading?: boolean }>
   >({});
 
+  // Condição de cada bike que ainda está na rua (pedido da dona, 2026-11-29:
+  // "tem a opção de descrever o estado dos acessórios, mas não tem da bike").
+  // A regra é a mesma do "Devolver" de cada bike: danificada vai para manutenção.
+  const [bikeChecklist, setBikeChecklist] = useState<
+    Record<number, { condicao: "ok" | "damaged"; observacao: string }>
+  >({});
+  const bikesNaRua = (detail?.rentals ?? []).filter((r) => r.status === "active" || r.status === "overdue");
+  const faltaDescreverBike = bikesNaRua.some(
+    (r) => bikeChecklist[r.id]?.condicao === "damaged" && !bikeChecklist[r.id]?.observacao.trim(),
+  );
+  function marcarBike(rentalId: number, mudanca: Partial<{ condicao: "ok" | "damaged"; observacao: string }>) {
+    setBikeChecklist((prev) => ({
+      ...prev,
+      [rentalId]: {
+        condicao: prev[rentalId]?.condicao ?? "ok",
+        observacao: prev[rentalId]?.observacao ?? "",
+        ...mudanca,
+      },
+    }));
+  }
+
   async function handleFotoUpload(accId: number, file: File) {
     setAccChecklist((prev) => ({
       ...prev,
@@ -230,7 +251,12 @@ function CloseContractDialog({
       observacao: accChecklist[acc.id]?.observacao ?? "",
       fotoUrl: accChecklist[acc.id]?.fotoUrl,
     }));
-    closeMutation.mutate({ id: contractId, accessories, recalculate: recalcEarly });
+    const bikes = bikesNaRua.map((r) => ({
+      rentalId: r.id,
+      condicao: bikeChecklist[r.id]?.condicao ?? "ok",
+      observacao: bikeChecklist[r.id]?.observacao.trim() || undefined,
+    }));
+    closeMutation.mutate({ id: contractId, accessories, bikes, recalculate: recalcEarly });
   };
 
   return (
@@ -254,32 +280,79 @@ function CloseContractDialog({
               <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
                 <Bike className="h-4 w-4" /> Bikes vinculadas
               </h3>
-              <div className="rounded-md border divide-y">
-                {detail?.rentals?.map((rental) => (
-                  <div key={rental.id} className="flex items-center justify-between px-4 py-3">
-                    <div>
-                      <p className="font-medium text-sm">
-                        {rental.bikeBrand} {rental.bikeModel}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {numeroDaBike(rental) ? `${numeroDaBike(rental)} · ` : ""}{rental.startDate} → {rental.endDate ?? "—"}
-                      </p>
+              <div className="space-y-3">
+                {detail?.rentals?.map((rental) => {
+                  const naRua = rental.status === "active" || rental.status === "overdue";
+                  const marcada = bikeChecklist[rental.id];
+                  const danificada = marcada?.condicao === "damaged";
+                  return (
+                    <div key={rental.id} className="rounded-md border p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-sm">
+                            {rental.bikeBrand} {rental.bikeModel}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {numeroDaBike(rental) ? `${numeroDaBike(rental)} · ` : ""}{rental.startDate} → {rental.endDate ?? "—"}
+                          </p>
+                        </div>
+                        {naRua ? (
+                          <Select
+                            value={marcada?.condicao ?? "ok"}
+                            onValueChange={(v) => marcarBike(rental.id, { condicao: v as "ok" | "damaged" })}
+                          >
+                            <SelectTrigger className="w-36 h-8 text-xs shrink-0" aria-label="Condição da bike">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="ok" className="text-xs">
+                                <span className="flex items-center gap-1.5">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> OK
+                                </span>
+                              </SelectItem>
+                              <SelectItem value="damaged" className="text-xs">
+                                <span className="flex items-center gap-1.5">
+                                  <AlertTriangle className="h-3.5 w-3.5 text-amber-500" /> Danificada
+                                </span>
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <span
+                            className={`text-xs font-medium px-2 py-1 rounded-md shrink-0 ${
+                              rental.status === "returned"
+                                ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                                : "bg-slate-500/20 text-slate-500 dark:text-slate-400"
+                            }`}
+                          >
+                            {rentalStatusLabels[rental.status] ?? rental.status}
+                            {rental.status === "returned" && rental.returnCondition === "damaged" ? " · danificada" : ""}
+                          </span>
+                        )}
+                      </div>
+                      {naRua && (
+                        <div>
+                          <Label className="text-xs text-muted-foreground">
+                            {danificada ? "O que aconteceu? A bike vai para manutenção." : "Observação"}
+                          </Label>
+                          <Textarea
+                            className="mt-1 text-sm resize-none"
+                            rows={2}
+                            placeholder="Descreva o estado da bike..."
+                            value={marcada?.observacao ?? ""}
+                            onChange={(e) => marcarBike(rental.id, { observacao: e.target.value })}
+                            aria-invalid={danificada && !marcada?.observacao.trim()}
+                          />
+                          {danificada && !marcada?.observacao.trim() && (
+                            <p className="text-xs text-destructive mt-1">Descreva o problema para encerrar.</p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <span
-                      className={`text-xs font-medium px-2 py-1 rounded-md ${
-                        rental.status === "returned"
-                          ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                          : rental.status === "active"
-                          ? "bg-sky-500/20 text-sky-600 dark:text-sky-400"
-                          : "bg-slate-500/20 text-slate-500 dark:text-slate-400"
-                      }`}
-                    >
-                      {rentalStatusLabels[rental.status] ?? rental.status}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
                 {(!detail?.rentals || detail.rentals.length === 0) && (
-                  <p className="text-sm text-muted-foreground px-4 py-3">Nenhuma bike vinculada.</p>
+                  <p className="text-sm text-muted-foreground rounded-md border px-4 py-3">Nenhuma bike vinculada.</p>
                 )}
               </div>
               {/* F10 — encerrando antes do combinado: recalcular pelos dias usados */}
@@ -420,7 +493,7 @@ function CloseContractDialog({
           </Button>
           <Button
             onClick={handleClose}
-            disabled={closeMutation.isPending}
+            disabled={closeMutation.isPending || faltaDescreverBike}
           >
             {closeMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -1169,7 +1242,11 @@ export function ContractDetail({
                     </span>
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    {r.returnCondition ?? "—"}
+                    {/* Mostrava o valor cru ("damaged"). Com o "Encerrar" passando a
+                        registrar a condição (2026-11-29), ele apareceria em todo contrato. */}
+                    {r.returnCondition === "damaged" ? (
+                      <span className="text-amber-600 dark:text-amber-400 font-medium">Danificada</span>
+                    ) : r.returnCondition === "ok" ? "OK" : "—"}
                   </TableCell>
                   <TableCell>
                     {r.status === "active" && (

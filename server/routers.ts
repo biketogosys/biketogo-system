@@ -1117,29 +1117,11 @@ const rentalsRouter = router({
         }
       }
 
-      await updateRental(input.id, {
-        status: "returned",
-        returnedAt: new Date(),
-        returnCondition: input.bikeCondition,
-        notes: input.returnNotes || null,
-      } as any);
+      await updateRental(input.id, { status: "returned", returnedAt: new Date() } as any);
+      // Condição e manutenção: a mesma regra do "Encerrar" (2026-11-29).
+      const dbD = await getDb();
+      if (dbD) await registrarCondicaoDaBike(dbD, input.id, input.bikeCondition, input.returnNotes);
 
-      if (input.bikeCondition === "damaged") {
-        // BU-3C-BACK: setar unidades ligadas ao aluguel como manutencao
-        const { rentalBikeUnits, bikeUnits: bikeUnitsT } = await import("../drizzle/schema");
-        const { eq: eqD } = await import("drizzle-orm");
-        const dbD = await (await import("./db")).getDb();
-        if (dbD) {
-          const nota = input.returnNotes?.trim() || `Danificada na devolução (aluguel #${input.id})`;
-          const links = await dbD.select({ unitId: rentalBikeUnits.bikeUnitId })
-            .from(rentalBikeUnits).where(eqD(rentalBikeUnits.rentalId, input.id));
-          for (const l of links) {
-            await dbD.update(bikeUnitsT)
-              .set({ status: "manutencao", observacao: nota })
-              .where(eqD(bikeUnitsT.id, l.unitId));
-          }
-        }
-      }
       // Status do CONTRATO tem que acompanhar a devolução (2026-07-28): sem isto
       // o contrato continuava "Ativo" com a bike já de volta, e só voltava ao
       // normal se alguém clicasse em "Recalcular status" na mão. O markReturned
@@ -3487,6 +3469,38 @@ async function recalcEarlyReturn(
   return pv;
 }
 
+/**
+ * Condição da bike na devolução, e manutenção se voltou danificada (2026-11-29).
+ *
+ * Fonte única do "Devolver" de cada bike e do "Encerrar" o contrato. Antes a
+ * regra morava só no "Devolver", e o "Encerrar", que é o caminho que a dona usa,
+ * devolvia sem perguntar: uma bike quebrada voltava disponível para o próximo
+ * cliente. Danificada põe TODAS as unidades ligadas ao aluguel em `manutencao`,
+ * com a descrição na observação (é o que aparece na tela de Bicicletas).
+ *
+ * A descrição vai para `rentals.notes` só quando existe: o "Devolver" gravava
+ * `null` numa devolução OK e apagava a observação que o aluguel já tinha.
+ */
+async function registrarCondicaoDaBike(
+  db: any,
+  rentalId: number,
+  condicao: "ok" | "damaged",
+  descricao?: string,
+): Promise<void> {
+  const texto = descricao?.trim() ?? "";
+  await db.update(rentalsTable)
+    .set({ returnCondition: condicao, ...(texto ? { notes: texto } : {}) })
+    .where(eq(rentalsTable.id, rentalId));
+  if (condicao !== "damaged") return;
+  const { rentalBikeUnits, bikeUnits } = await import("../drizzle/schema");
+  const nota = texto || `Danificada na devolução (aluguel #${rentalId})`;
+  const links = await db.select({ unitId: rentalBikeUnits.bikeUnitId })
+    .from(rentalBikeUnits).where(eq(rentalBikeUnits.rentalId, rentalId));
+  for (const l of links) {
+    await db.update(bikeUnits).set({ status: "manutencao", observacao: nota }).where(eq(bikeUnits.id, l.unitId));
+  }
+}
+
 // Remove TODAS as ligações de um rental da tabela rental_bike_units.
 export async function releaseBikeUnits(db: any, rentalId: number): Promise<void> {
   const { rentalBikeUnits } = await import("../drizzle/schema");
@@ -4083,10 +4097,25 @@ const contractsRouter = router({
       // F10 — encerrar antes do combinado: recalcula cada aluguel pelos dias usados.
       recalculate: z.boolean().optional(),
       returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      // Condição de cada bike que ainda está na rua (pedido da dona, 2026-11-29:
+      // "tem a opção de descrever o estado dos acessórios, mas não tem da bike").
+      // Ausente = tela antiga: devolve como antes, sem registrar um "OK" que
+      // ninguém conferiu.
+      bikes: z.array(z.object({
+        rentalId: z.number(),
+        condicao: z.enum(["ok", "damaged"]),
+        observacao: z.string().max(1000).optional(),
+      })).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+      // Antes de qualquer gravação: bike danificada sem descrição iria para a
+      // manutenção sem ninguém saber o que consertar.
+      if ((input.bikes ?? []).some((b) => b.condicao === "damaged" && !b.observacao?.trim())) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Descreva o problema da bike danificada." });
+      }
+      const condicaoPorAluguel = new Map((input.bikes ?? []).map((b) => [b.rentalId, b]));
       // Update accessories checklist and sync unit status
       if (input.accessories && input.accessories.length > 0) {
         const { accessoryUnits } = await import("../drizzle/schema");
@@ -4189,6 +4218,17 @@ const contractsRouter = router({
             if (pv) recalculados.push(pv);
           }
           await updateRental(r.id, { status: "returned", returnedAt: new Date() } as any);
+          const conferida = condicaoPorAluguel.get(r.id);
+          if (conferida) {
+            await registrarCondicaoDaBike(db, r.id, conferida.condicao, conferida.observacao);
+            await createAuditLog({
+              adminId: (ctx as any).adminUser?.id ?? null,
+              acao: "devolveu_bike",
+              tabela: "rentals",
+              registroId: r.id,
+              dadosDepois: { condicao: conferida.condicao, recalculado: recalculados.some((p) => p.rentalId === r.id) },
+            });
+          }
         }
       }
       // Recalc status (may set to encerrado if all rentals returned)
