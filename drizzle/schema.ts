@@ -101,6 +101,9 @@ export const clients = pgTable("clients", {
   complement: varchar("complement", { length: 100 }),
   // Nationality & document type
   nacionalidade: nacionalidadeEnum("nacionalidade"),
+  // País da nacionalidade ("Alemanha"). `nacionalidade` acima continua sendo a
+  // regra de documento (CPF ou passaporte); este é só o país (2026-12-07).
+  paisNacionalidade: varchar("pais_nacionalidade", { length: 50 }),
   tipoDocumento: tipoDocumentoEnum("tipo_documento"),
   numeroPassaporte: varchar("numero_passaporte", { length: 50 }),
   // Idioma dos e-mails, do PDF e da página do contrato: "pt", "en" ou "es"

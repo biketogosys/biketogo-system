@@ -67,6 +67,8 @@ export function ClientFormModal({ open, onClose, onSuccess, client }: ClientForm
     birthDate: client?.birthDate ? dateISOToDisplay(client.birthDate) : "",
     gender: client?.gender ?? "",
     nacionalidade: (client?.nacionalidade as "" | "brasileiro" | "estrangeiro") ?? "",
+    paisNacionalidade: (client?.paisNacionalidade
+      ?? (client?.nacionalidade === "brasileiro" ? "Brasil" : "")) as string,
     tipoDocumento: (client?.tipoDocumento as "cnh" | "rg" | "passaporte") ?? "rg",
     cpf: client?.cpf ?? "",
     rg: client?.rg ?? "",
@@ -135,6 +137,31 @@ export function ClientFormModal({ open, onClose, onSuccess, client }: ClientForm
   const opcoesPais = COUNTRIES.some((c) => c.name === form.country) || !form.country
     ? COUNTRIES.map((c) => c.name)
     : [form.country, ...COUNTRIES.map((c) => c.name)];
+
+  // Em cliente NOVO o país do endereço acompanha a nacionalidade, até ela
+  // mexer no endereço. Na edição o endereço gravado não muda sozinho.
+  const mexeuNoPais = useRef(false);
+  const escolherNacionalidade = (pais: string) => {
+    if (pais === "__sem_pais") return;
+    const nac = ehBrasil(pais) ? "brasileiro" as const : "estrangeiro" as const;
+    setForm((f) => ({
+      ...f,
+      paisNacionalidade: pais,
+      nacionalidade: nac,
+      // Cadastro do /reservar anterior a 2026-10-20 guardava o passaporte no
+      // RG. Ao marcar estrangeiro, ele volta para o campo certo.
+      numeroPassaporte: nac === "estrangeiro" && !f.numeroPassaporte && !f.cpf && f.rg
+        ? f.rg.trim().toUpperCase()
+        : f.numeroPassaporte,
+    }));
+    if (!isEdit && !mexeuNoPais.current && pais !== "Outro") escolherPais(pais);
+  };
+  const opcoesNacionalidade = [...COUNTRIES.map((c) => c.name), "Outro"];
+  if (form.paisNacionalidade && !opcoesNacionalidade.includes(form.paisNacionalidade)) {
+    opcoesNacionalidade.unshift(form.paisNacionalidade);
+  }
+  // Estrangeiro antigo, sem país gravado: aparece assim até ela escolher.
+  const semPais = !form.paisNacionalidade && form.nacionalidade === "estrangeiro";
 
   const handleCEP = useCallback(async (val: string) => {
     const masked = maskCEP(val);
@@ -252,6 +279,7 @@ export function ClientFormModal({ open, onClose, onSuccess, client }: ClientForm
         gender: form.gender || undefined,
         phone: phone || undefined,
         email: form.email || undefined,
+        paisNacionalidade: form.paisNacionalidade || undefined,
         idioma: form.idioma,
         instagram: form.instagram || undefined,
         zipCode: form.zipCode.trim() || undefined,
@@ -377,24 +405,13 @@ export function ClientFormModal({ open, onClose, onSuccess, client }: ClientForm
                   <p className="form-group-title">Documento</p>
                   <div>
                     <Label className={labelCls}>Nacionalidade</Label>
-                    <Select
-                      value={form.nacionalidade}
-                      onValueChange={(v) => setForm((f) => ({
-                        ...f,
-                        nacionalidade: v as "brasileiro" | "estrangeiro",
-                        // Cadastro do /reservar anterior a 2026-10-20 guardava o
-                        // passaporte no RG. Ao marcar estrangeiro, ele volta
-                        // para o campo certo (até o script de correção rodar).
-                        numeroPassaporte:
-                          v === "estrangeiro" && !f.numeroPassaporte && !f.cpf && f.rg
-                            ? f.rg.trim().toUpperCase()
-                            : f.numeroPassaporte,
-                      }))}
-                    >
+                    <Select value={semPais ? "__sem_pais" : form.paisNacionalidade} onValueChange={escolherNacionalidade}>
                       <SelectTrigger className={`${inputCls} w-full`}><SelectValue placeholder="Selecionar..." /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="brasileiro">Brasileiro</SelectItem>
-                        <SelectItem value="estrangeiro">Estrangeiro</SelectItem>
+                      <SelectContent className="max-h-72">
+                        {semPais && <SelectItem value="__sem_pais">Estrangeiro (país não informado)</SelectItem>}
+                        {opcoesNacionalidade.map((p) => (
+                          <SelectItem key={p} value={p}>{p === "Outro" ? "Outro país" : p}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -527,7 +544,7 @@ export function ClientFormModal({ open, onClose, onSuccess, client }: ClientForm
                 {/* País primeiro: ele decide o formato (mesmo roteiro do /reservar). */}
                 <div>
                   <Label className={labelCls}>País</Label>
-                  <Select value={form.country || "Brasil"} onValueChange={escolherPais}>
+                  <Select value={form.country || "Brasil"} onValueChange={(v) => { mexeuNoPais.current = true; escolherPais(v); }}>
                     <SelectTrigger className={`${inputCls} w-full`}><SelectValue /></SelectTrigger>
                     <SelectContent className="max-h-72">
                       {opcoesPais.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}

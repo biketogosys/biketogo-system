@@ -1311,10 +1311,14 @@ export function NewContractModal({
             </div>
             {/* Forma de pagamento saiu daqui de propósito: a Cassiana recebe na
                 DEVOLUÇÃO — a escolha vive no botão "Confirmar Pagamento". */}
-            <div>
-              <Label className="mb-1 block text-xs">Observações (opcional)</Label>
-              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observações internas..." rows={2} className="text-sm" />
-            </div>
+            {/* Só na criação: na edição o texto era descartado. Contrato já
+                criado tem a caixa "Observações internas" na própria tela. */}
+            {!isEditMode && (
+              <div>
+                <Label className="mb-1 block text-xs">Observações (opcional)</Label>
+                <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observações internas..." rows={2} maxLength={5000} className="text-sm" />
+              </div>
+            )}
           </div>
         )}
         </div>

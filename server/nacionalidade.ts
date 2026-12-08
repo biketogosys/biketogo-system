@@ -12,7 +12,18 @@
 //     busca olha `numero_passaporte`, que ficava vazio.
 // Os cadastros antigos são corrigidos por `scripts/corrigir-nacionalidade-reservar.sql`.
 
+import { paisDaOrigem } from "../shared/enderecos";
+
 export type Nacionalidade = "brasileiro" | "estrangeiro";
+
+/**
+ * País da nacionalidade a partir da opção do /reservar: "Alemanha (+49)" vira
+ * "Alemanha". "Outro" fica como está; vazio ou formato estranho vira null.
+ */
+export function paisDaNacionalidade(opcao?: string | null): string | null {
+  const t = (opcao ?? "").trim();
+  return t === "Outro" ? "Outro" : (paisDaOrigem(t) || null);
+}
 
 const limpo = (v?: string | null) => {
   const t = (v ?? "").trim();

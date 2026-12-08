@@ -1,0 +1,1 @@
+ALTER TABLE "clients" ADD COLUMN "pais_nacionalidade" varchar(50);

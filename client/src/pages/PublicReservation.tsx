@@ -162,7 +162,9 @@ export default function PublicReservation() {
   const [cpf, setCpf] = useState("");
   const [rg, setRg] = useState("");
   const [passport, setPassport] = useState("");
-  const [docOrigin, setDocOrigin] = useState("Brasil (+55)");
+  const [docOrigin, setDocOrigin] = useState("");
+  // Sem país marcado de saída (2026-12-07): com o Brasil já escolhido, o
+  // estrangeiro que não trocava caía no CPF e no CEP brasileiro.
   const isBrazilian = docOrigin === "Brasil (+55)";
   const [birthDate, setBirthDate] = useState("");
   const [gender, setGender] = useState("");
@@ -327,7 +329,7 @@ export default function PublicReservation() {
   // Rótulo do check verde e valores atuais por campo (para o feedback on-blur)
   const validLabel = lang === "pt" ? "Tudo certo" : lang === "en" ? "Looks good" : "Todo bien";
   const fieldValues: Record<string, string> = {
-    firstName, lastName, cpf, rg, passport, birthDate, height, weight,
+    firstName, lastName, docOrigin, cpf, rg, passport, birthDate, height, weight,
     phone, email, zipCode, state: stateUF, city, street, number, neighborhood,
     country: paisSelect === "Outro" ? outroPais : paisSelect,
   };
@@ -337,6 +339,7 @@ export default function PublicReservation() {
     switch (name) {
       case "firstName": return (!firstName.trim() || firstName.trim().length < 2) ? t.required : undefined;
       case "lastName": return (!lastName.trim() || lastName.trim().length < 2) ? t.required : undefined;
+      case "docOrigin": return !docOrigin ? t.required : undefined;
       case "cpf":
         if (!isBrazilian) return undefined;
         if (!cpf || cpf.replace(/\D/g, "").length < 11) return lang === "pt" ? "CPF obrigatório (11 dígitos)" : lang === "en" ? "CPF required (11 digits)" : "CPF obligatorio (11 dígitos)";
@@ -350,7 +353,7 @@ export default function PublicReservation() {
           ? (lang === "pt" ? "RG inválido: de 7 a 14 letras e números" : lang === "en" ? "Invalid RG: 7 to 14 letters and digits" : "RG inválido: de 7 a 14 letras y números")
           : undefined;
       }
-      case "passport": return (!isBrazilian && (!passport.trim() || passport.trim().length < 5)) ? (lang === "pt" ? "Passaporte obrigatório (mínimo 5 caracteres)" : lang === "en" ? "Passport required (min. 5 characters)" : "Pasaporte obligatorio (mín. 5 caracteres)") : undefined;
+      case "passport": return (docOrigin && !isBrazilian && (!passport.trim() || passport.trim().length < 5)) ? (lang === "pt" ? "Passaporte obrigatório (mínimo 5 caracteres)" : lang === "en" ? "Passport required (min. 5 characters)" : "Pasaporte obligatorio (mín. 5 caracteres)") : undefined;
       case "birthDate": return (!birthDate || birthDate.length < 10) ? t.invalidDate : undefined;
       case "height": return (!height || !height.trim()) ? (lang === "pt" ? "Altura obrigatória" : lang === "en" ? "Height required" : "Altura obligatoria") : undefined;
       case "weight": return (!weight || !weight.trim()) ? (lang === "pt" ? "Peso obrigatório" : lang === "en" ? "Weight required" : "Peso obligatorio") : undefined;
@@ -383,7 +386,7 @@ export default function PublicReservation() {
   };
 
   const STEP_FIELDS: Record<number, string[]> = {
-    0: ["firstName", "lastName", "cpf", "rg", "passport", "birthDate", "height", "weight"],
+    0: ["firstName", "lastName", "docOrigin", "cpf", "rg", "passport", "birthDate", "height", "weight"],
     1: ["phone", "email"],
     2: ["country", "zipCode", "state", "city", "street", "number", "neighborhood"],
   };
@@ -790,11 +793,12 @@ export default function PublicReservation() {
               <p className={groupTitle}>
                 {lang === "pt" ? "Documento" : lang === "en" ? "ID document" : "Documento"}
               </p>
-              <Field label={lang === "pt" ? "Origem" : lang === "en" ? "Origin" : "Origen"}>
-                <select className={selectBase} value={docOrigin} onChange={e => { setDocOrigin(e.target.value); }}>
+              <Field label={lang === "pt" ? "Nacionalidade" : lang === "en" ? "Nationality" : "Nacionalidad"} required {...fieldProps("docOrigin")}>
+                <select className={errors.docOrigin ? `${inputError} appearance-none` : selectBase} value={docOrigin} onChange={e => { setDocOrigin(e.target.value); }}>
+                  <option value="">{lang === "pt" ? "Selecione o país" : lang === "en" ? "Select your country" : "Seleccione su país"}</option>
                   {COUNTRIES.map(c => {
                     const v = countryOptionValue(c);
-                    return <option key={v} value={v}>{c.flag} {c.name} (+{c.ddi})</option>;
+                    return <option key={v} value={v}>{c.flag} {c.name}</option>;
                   })}
                   <option value="Outro">🌍 {lang === "pt" ? "Outro país" : lang === "en" ? "Other country" : "Otro país"}</option>
                 </select>
@@ -811,7 +815,7 @@ export default function PublicReservation() {
                   </Field>
                 </div>
               )}
-              {!isBrazilian && (
+              {docOrigin && !isBrazilian && (
                 <Field
                   label={lang === "pt" ? "Passaporte" : lang === "en" ? "Passport" : "Pasaporte"}
                   required

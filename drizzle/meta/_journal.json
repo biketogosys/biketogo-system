@@ -176,6 +176,13 @@
       "when": 1792427803202,
       "tag": "0024_yellow_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796686651364,
+      "tag": "0025_perpetual_gorilla_man",
+      "breakpoints": true
     }
   ]
 }

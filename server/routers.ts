@@ -106,7 +106,7 @@ import {
 import { escapeHtml, sendNewLeadEmail, sendOwnerEmail, sendWelcomeEmail } from "./email";
 import { enviarEmailDeContrato, sendReceiptEmail } from "./email-contract";
 import { IDIOMAS, normalizarIdioma, type Idioma } from "./idioma";
-import { documentoDoContrato, documentosDoReservar } from "./nacionalidade";
+import { documentoDoContrato, documentosDoReservar, paisDaNacionalidade } from "./nacionalidade";
 import { carregarAjustesDevolucao } from "./contract-adjustments";
 import { COOKIE_NAME } from "@shared/const";
 import { enderecoEmLinha } from "@shared/enderecos";
@@ -442,6 +442,7 @@ const clientsRouter = router({
       complement: z.string().optional(),
       lgpdConsent: z.boolean().optional(),
       lgpdConsentAt: z.string().optional(),
+      paisNacionalidade: z.string().max(50).optional(),
       // Idioma dos e-mails, do PDF e da página do contrato (2026-10-15)
       idioma: z.enum(IDIOMAS).optional(),
     }))
@@ -496,6 +497,7 @@ const clientsRouter = router({
          country: sanitize(input.country) as string | null || "Brasil",
         notes: sanitize(input.notes) as string | null,
         nacionalidade: sanitize(input.nacionalidade) as "brasileiro" | "estrangeiro" | null,
+        paisNacionalidade: sanitize(input.paisNacionalidade) as string | null,
         tipoDocumento: sanitize(input.tipoDocumento) as "cpf" | "passaporte" | null,
         numeroPassaporte: sanitize(input.numeroPassaporte) as string | null,
         complement: sanitize(input.complement) as string | null,
@@ -542,6 +544,7 @@ const clientsRouter = router({
       complement: z.string().optional(),
       lgpdConsent: z.boolean().optional(),
       idioma: z.enum(IDIOMAS).optional(),
+      paisNacionalidade: z.string().max(50).optional(),
     }))
     .mutation(async ({ input }) => {
       const { id, ...data } = input;
@@ -2643,6 +2646,7 @@ const publicApiRouter = router({
         name: input.name,
         // ⚠️ Passaporte no lugar dele, nunca mais na coluna `rg` (2026-10-20).
         nacionalidade: docs.nacionalidade,
+        paisNacionalidade: paisDaNacionalidade(input.docOrigin),
         cpf: docs.cpf,
         rg: docs.rg,
         numeroPassaporte: docs.numeroPassaporte,
@@ -4447,6 +4451,9 @@ const contractsRouter = router({
         status: "pendente",
         descontoPercent: descontoManual,
         descontoMotivo: descontoManual ? (input.descontoMotivo?.trim() || null) : null,
+        // A tela do contrato lê DAQUI. Gravando só no aluguel, a observação
+        // digitada na criação sumia (relato da dona, 2026-12-07).
+        observacoesInternas: input.notes?.trim() || null,
       }).returning({ id: contracts.id });
 
       // Create one rental per bike entry with status "pending" (not yet active)
@@ -4473,7 +4480,8 @@ const contractsRouter = router({
                                     // e a bike some do detalhe do contrato E do PDF
                                     // ("Nenhuma bicicleta vinculada"). A procedure `update`
                                     // já ligava; o createManual esquecia. O `as any` escondia.
-          notes: input.notes ?? null,
+          // Sem `notes`: este campo é a anotação da devolução. A observação
+          // da criação fica em `contracts.observacoesInternas`.
         } as any);
         rentalIds.push(rentalId);
         // Note: Do NOT mark bike as rented or decrease availability here

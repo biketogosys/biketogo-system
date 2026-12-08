@@ -1247,6 +1247,14 @@ export function ContractDetail({
                     {r.returnCondition === "damaged" ? (
                       <span className="text-amber-600 dark:text-amber-400 font-medium">Danificada</span>
                     ) : r.returnCondition === "ok" ? "OK" : "—"}
+                    {/* O texto da devolução (pergunta da dona, 2026-12-08). Em
+                        aluguel antigo o mesmo campo guardava a observação da
+                        criação: no "OK", a que repete a do contrato fica de fora. */}
+                    {r.returnCondition && r.notes?.trim()
+                      && (r.returnCondition === "damaged"
+                        || r.notes.trim() !== ((data as any).observacoesInternas ?? "").trim()) && (
+                      <p className="mt-0.5 w-48 whitespace-pre-wrap break-words font-normal">{r.notes}</p>
+                    )}
                   </TableCell>
                   <TableCell>
                     {r.status === "active" && (

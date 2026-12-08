@@ -61,7 +61,9 @@ export function ClientDataSections({
           <InfoRow
             label="Nacionalidade"
             value={
-              client.nacionalidade === "estrangeiro" ? "Estrangeiro"
+              client.paisNacionalidade === "Outro" ? "Estrangeiro (outro país)"
+                : client.paisNacionalidade ? client.paisNacionalidade
+                : client.nacionalidade === "estrangeiro" ? "Estrangeiro"
                 : client.nacionalidade === "brasileiro" ? "Brasileiro"
                 : "Não informada"
             }
